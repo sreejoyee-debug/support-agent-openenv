@@ -29,7 +29,7 @@ tags:
 - **Real-World Utility**: Models actual business processes (Refunds, Tech Support, Account Recovery).
 - **Tool-Centric**: Forces agents to use `search_kb`, `get_user`, and `get_order` effectively.
 - **Partial Progress**: Reward functions provide signals throughout the trajectory, not just at the end.
-- **Interactive Dashboard**: Includes a built-in React UI for manual testing and visualization.
+- **Interactive Dashboard**: Includes an optional React dashboard for manual testing.
 
 ---
 
@@ -63,54 +63,75 @@ The agent receives a structured state containing the **Ticket Description**, **K
 
 ## ⚡ Quick Start
 
-### 🐳 Using Docker (Recommended)
+### 🐳 Docker (API server)
 ```bash
 docker build -t support-agent-env .
 docker run -p 3000:3000 support-agent-env
 ```
-*Access the interactive dashboard at `http://localhost:3000`*
+The API is then at `http://localhost:3000` (`/tasks`, `/reset`, `/step`, `/state`, `/grade`).
 
-### 🐍 Local Setup
-1. **Install Dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. **Launch Environment**:
-   ```bash
-   python app.py
-   ```
-3. **Run Baseline Agent**:
-   ```bash
-   export OPENAI_API_KEY="your_key"
-   export API_BASE_URL="your_url"
-   export MODEL_NAME="gpt-4o"
-   python inference.py
-   ```
+### 🐍 Local
+```bash
+pip install -r requirements.txt
+uvicorn server.app:app --port 3000        # or: python -m server.app
+python scripts/smoke_test.py              # scripted run, all tasks should print 1.0
+```
+
+### 🤖 LLM baseline agent
+```bash
+export OPENAI_API_KEY="your_key"          # or GEMINI_API_KEY
+export API_BASE_URL="http://localhost:3000"   # where the environment is running
+export MODEL_NAME="gpt-4o"                # optional
+export TASK_ID="task_medium"              # optional: run one task only
+python inference.py
+```
+`LLM_API_BASE` optionally points the agent at a custom OpenAI-compatible endpoint.
+
+### 🧪 Tests & spec check
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+python validate_spec.py
+```
+
+### 🖥️ Optional React dashboard (development only)
+```bash
+npm install && npm run dev     # http://localhost:3000, uses its own mock backend in server.ts
+```
 
 ---
 
-## 📊 Baseline Performance
+## ✅ Grading
 
-| Task | Score |
-| :--- | :--- |
-| Password Reset | `1.00` |
-| Refund Check | `0.80` |
-| Tech Protocol | `0.70` |
-| **Overall** | **`0.83`** |
+Graders are deterministic (keyword/history based) and return `0.0–1.0`.
+Closing a ticket only earns points if real work was done first, and the refund task
+rewards the *correct* outcome: `order_999` (2026-03-15) is 36 days old on the ticket date
+(2026-04-20), so the right answer is a polite refusal citing the 30-day policy.
+Repeating an identical action earns no reward.
+
+A scripted reference run scores `1.00` on all three tasks (`scripts/smoke_test.py`).
+LLM baseline scores depend on the model; run `inference.py` to measure yours.
+
+> Note: the server keeps one global episode (no session IDs), so run one agent at a time.
 
 ---
 
 ## 📂 Project Structure
 
 ```text
-├── app.py              # FastAPI Server Entry
-├── environment.py      # Core Logic & State Machine
-├── models.py           # Pydantic Spec Models
-├── tasks.py            # Task Definitions & Graders
-├── inference.py        # Baseline Agent Script
-├── openenv.yaml        # Environment Metadata
-├── Dockerfile          # Containerization Spec
-└── src/                # Interactive Dashboard (React)
+├── SKILL.md              # Agent skill instructions (Agensi / Claude skills)
+├── server/
+│   ├── app.py            # FastAPI server (entry: server.app:app)
+│   ├── environment.py    # Core logic & state machine
+│   ├── models.py         # Pydantic spec models
+│   └── tasks.py          # Task definitions & graders
+├── inference.py          # Baseline LLM agent
+├── validate_spec.py      # OpenEnv spec sanity check
+├── scripts/smoke_test.py # Scripted no-LLM run of all tasks
+├── tests/                # pytest suite
+├── openenv.yaml          # Environment metadata
+├── Dockerfile
+└── src/, server.ts       # Optional React dashboard
 ```
 
 ---

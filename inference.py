@@ -57,7 +57,7 @@ def run_task(task_id):
     
     # Reset environment
     try:
-        response = requests.post(f"{ENV_URL}/reset", json={"task_id": task_id})
+        response = requests.post(f"{ENV_URL}/reset", json={"task_id": task_id}, timeout=30)
         response.raise_for_status()
         obs = response.json()
     except Exception as e:
@@ -108,7 +108,7 @@ Respond ONLY with a JSON object representing the action:
             
         # Execute action
         try:
-            step_response = requests.post(f"{ENV_URL}/step", json=action_data)
+            step_response = requests.post(f"{ENV_URL}/step", json=action_data, timeout=30)
             step_response.raise_for_status()
             step_result = step_response.json()
         except Exception as e:
@@ -126,7 +126,7 @@ Respond ONLY with a JSON object representing the action:
         
     # Get final score
     try:
-        grade_response = requests.post(f"{ENV_URL}/grade")
+        grade_response = requests.post(f"{ENV_URL}/grade", timeout=30)
         grade_response.raise_for_status()
         score = grade_response.json()["score"]
     except Exception as e:
@@ -145,12 +145,16 @@ def main():
     print(f"Using LLM Model: {MODEL_NAME}")
 
     try:
-        tasks_response = requests.get(f"{ENV_URL}/tasks")
+        tasks_response = requests.get(f"{ENV_URL}/tasks", timeout=30)
         tasks_response.raise_for_status()
         tasks = tasks_response.json()
     except Exception as e:
         print(f"Could not connect to environment: {e}")
         return
+
+    only = os.getenv("TASK_ID")  # optional: run a single task, e.g. TASK_ID=task_medium
+    if only:
+        tasks = [t for t in tasks if t["id"] == only]
 
     overall_scores = []
     for task in tasks:

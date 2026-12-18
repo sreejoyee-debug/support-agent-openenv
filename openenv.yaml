@@ -1,7 +1,7 @@
 name: SupportAgentEnv
 version: 1.0.0
 description: A real-world simulation of a customer support agent resolving tickets using a knowledge base and user/order databases.
-author: AI Studio Builder
+author: Sreejoyee
 tags: [customer-support, reasoning, tool-use]
 entry_point: server.app:app
 api_version: v1

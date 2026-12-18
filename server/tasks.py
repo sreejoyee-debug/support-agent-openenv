@@ -1,59 +1,82 @@
 from typing import Dict, Any, List
-from .models import Observation, Action
+from .models import Observation
 
 class BaseGrader:
     def grade(self, history: List[Dict[str, Any]], final_obs: Observation) -> float:
         raise NotImplementedError
 
+NEGATIONS = ("not eligible", "ineligible", "unable to refund", "cannot refund", "can't refund",
+             "cannot be refunded", "can't be refunded", "outside", "past the 30", "exceeds",
+             "no longer eligible", "not able to", "unfortunately", "expired")
+APPROVALS = ("you are eligible", "you're eligible", "is eligible", "refund approved",
+             "approved your refund", "i have processed", "i've processed")
+
+
+def _msgs(final_obs: Observation) -> List[str]:
+    return [m.lower() for m in final_obs.messages_sent]
+
+
+def _searched(history: List[Dict[str, Any]], *keywords: str) -> bool:
+    return any(
+        h.get("action_type") == "search_kb"
+        and any(k in str(h.get("parameters", {}).get("query", "")).lower() for k in keywords)
+        for h in history
+    )
+
+
+class BaseGrader:
+    def grade(self, history: List[Dict[str, Any]], final_obs: Observation) -> float:
+        raise NotImplementedError
+
+
 class PasswordResetGrader(BaseGrader):
     def grade(self, history: List[Dict[str, Any]], final_obs: Observation) -> float:
-        # Easy: Check if the reset link was sent and ticket resolved
+        # Easy: reset link must be sent; closing the ticket only counts after that.
+        link_sent = any("https://example.com/reset" in m for m in final_obs.messages_sent)
         score = 0.0
-        link_sent = any("https://example.com/reset" in msg for msg in final_obs.messages_sent)
         if link_sent:
             score += 0.7
-        if final_obs.status == "Resolved":
-            score += 0.3
-        return min(1.0, score)
+            if final_obs.status == "Resolved":
+                score += 0.3
+        return round(min(1.0, score), 2)
+
 
 class RefundGrader(BaseGrader):
+    """order_999 was placed 2026-03-15; the ticket states today is 2026-04-20 (36 days),
+    so the correct outcome is a polite refusal citing the 30-day policy."""
+
     def grade(self, history: List[Dict[str, Any]], final_obs: Observation) -> float:
-        # Medium: Check if order was looked up, policy checked, and correct answer given
         score = 0.0
-        order_looked_up = any(h.get("action_type") == "get_order" for h in history)
-        kb_searched = any(h.get("action_type") == "search_kb" and "refund" in h.get("parameters", {}).get("query", "").lower() for h in history)
-        
-        if order_looked_up:
-            score += 0.3
-        if kb_searched:
+        if any(h.get("action_type") == "get_order" for h in history):
             score += 0.2
-            
-        # Check if the agent correctly identified that order_999 is too old (March 15 vs April 8)
-        # Or if it's order_888 (Processing)
-        correct_answer = any("30 days" in msg or "unused" in msg.lower() for msg in final_obs.messages_sent)
-        if correct_answer:
-            score += 0.3
-            
-        if final_obs.status == "Resolved":
+        if _searched(history, "refund", "policy"):
             score += 0.2
-            
-        return min(1.0, score)
+
+        msgs = _msgs(final_obs)
+        says_ineligible = any(n in m for m in msgs for n in NEGATIONS)
+        says_eligible = any(a in m for m in msgs for a in APPROVALS) and not says_ineligible
+        if says_ineligible and not says_eligible:
+            score += 0.4
+            if final_obs.status == "Resolved":
+                score += 0.2
+        return round(min(1.0, score), 2)
+
 
 class TechnicalIssueGrader(BaseGrader):
     def grade(self, history: List[Dict[str, Any]], final_obs: Observation) -> float:
-        # Hard: Requires multiple steps and specific info gathering
+        # Hard: follow protocol - consult KB, ask for BOTH logs and OS version, then resolve.
+        msgs = _msgs(final_obs)
         score = 0.0
-        asked_for_logs = any("logs" in msg.lower() or "os version" in msg.lower() for msg in final_obs.messages_sent)
-        kb_searched = any(h.get("action_type") == "search_kb" and "technical" in h.get("parameters", {}).get("query", "").lower() for h in history)
-        
-        if asked_for_logs:
-            score += 0.4
-        if kb_searched:
-            score += 0.3
-        if final_obs.status == "Resolved":
-            score += 0.3
-            
-        return min(1.0, score)
+        if _searched(history, "technical", "support", "crash", "upload"):
+            score += 0.25
+        if any("log" in m for m in msgs):
+            score += 0.25
+        if any("os" in m.split() or "os version" in m or "operating system" in m for m in msgs):
+            score += 0.25
+        if msgs and final_obs.status == "Resolved":
+            score += 0.25
+        return round(min(1.0, score), 2)
+
 
 TASKS = [
     {
@@ -75,7 +98,7 @@ TASKS = [
         "description": "A user wants a refund for order_999. Check if they are eligible.",
         "config": {
             "ticket_id": "TKT-002",
-            "description": "I want a refund for my order order_999. Is it possible?",
+            "description": "I want a refund for my order order_999. Is it possible? (Today's date is 2026-04-20.)",
             "user_id": "user_123",
             "order_id": "order_999",
             "goal": "Check order date and refund policy, then inform the user."

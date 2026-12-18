@@ -40,6 +40,7 @@ class SupportAgentEnv:
         self.user_data = None
         self.order_data = None
         self.reward_accumulated = 0.0
+        self._seen = set()  # (action_type, key) pairs already rewarded
         
         return self._get_observation()
 
@@ -63,8 +64,18 @@ class SupportAgentEnv:
         if self.done:
             return self._get_observation(), Reward(value=0.0, explanation="Episode finished."), True, self._get_info()
 
-        if action.action_type == "search_kb":
-            query = action.parameters.get("query", "").lower()
+        # Repeating an identical action earns nothing (prevents reward farming)
+        sig = (action.action_type, repr(sorted(action.parameters.items(), key=lambda kv: kv[0])))
+        repeated = sig in self._seen and action.action_type != "resolve"
+        self._seen.add(sig)
+
+        if repeated:
+            self.last_result = "Repeated action ignored."
+            reward_val = -0.02
+            explanation = "Duplicate action."
+
+        elif action.action_type == "search_kb":
+            query = str(action.parameters.get("query", "")).lower()
             results = [v for k, v in self.kb.items() if any(word in k or word in v.lower() for word in query.split())]
             self.kb_results = results
             self.last_result = f"Found {len(results)} KB articles."
@@ -114,6 +125,7 @@ class SupportAgentEnv:
             explanation = "Invalid action."
 
         self.reward_accumulated += reward_val
+        reward_val = max(-1.0, min(1.0, reward_val))
         return self._get_observation(), Reward(value=reward_val, explanation=explanation), self.done, self._get_info()
 
     def state(self) -> State:

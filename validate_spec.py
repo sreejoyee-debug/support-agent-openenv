@@ -1,7 +1,7 @@
 import json
 from pydantic import ValidationError
-from models import Action, Observation, Reward, Info
-from environment import SupportAgentEnv
+from server.models import Action, Observation, Reward, Info
+from server.environment import SupportAgentEnv
 
 def validate():
     env = SupportAgentEnv()
